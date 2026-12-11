@@ -3623,36 +3623,53 @@ function pptxResourceRows(yd) {
   ];
 }
 
-function pptxAddPublicationOpportunitySlides(pptx,scope,theme,report) {
+function pptxAddPublicationOpportunitySlides(pptx,scope,theme,report,topJournals=null) {
   if(!report || (scope.year && String(scope.year)!==String(report.year)))return;
-  const rows=report.journals.map(row=>({...row,scored:row.journal?DATA.j[row.journal]?.y?.[report.year]?.n??null:null}));
-  const unmatched=rows.filter(row=>!row.journal).map(row=>row.label);
-  const published=rows.reduce((n,row)=>n+row.published,0);
-  const scored=rows.reduce((n,row)=>n+(row.scored??0),0);
-  const ratio=published?scored/published:null;
-  const visible=rows.filter(r=>r.scored>0),missing=rows.filter(r=>!(r.scored>0));
+  const rows=pptxPublicationRows(report);
+  const reported=rows.filter(row=>row.published!=null);
+  const withoutCounts=rows.length-reported.length;
+  const published=reported.reduce((n,row)=>n+row.published,0);
+  const scored=reported.reduce((n,row)=>n+(row.scored??0),0);
+  const visible=reported.filter(r=>r.scored>0),missing=reported.filter(r=>!(r.scored>0));
   const visiblePublished=visible.reduce((n,r)=>n+r.published,0),missingPublished=missing.reduce((n,r)=>n+r.published,0);
   const number=n=>n.toLocaleString('en-US');
   const slide=pptx.addSlide({masterName:'SCISCORE_CONTENT'});
-  pptxSlideHeader(slide,pptx,'Published output and PMC scoring',PPTX_REPORT.counts,null,theme);
+  pptxSlideHeader(slide,pptx,`${scope.label} · Published output and PMC scoring`,PPTX_REPORT.counts,null,theme);
   const visibleRatio=visiblePublished?Math.round(100*scored/visiblePublished)+'%':null;
-  const stats=[['Published research articles',number(published)],['PMC-scored papers recorded',number(scored)],['Indicative ratio for scored titles',visibleRatio??'—'],['Published in non-visible titles',number(missingPublished)]];
+  const scoredLabel=withoutCounts?'PMC-scored papers in matched titles':'PMC-scored papers recorded';
+  const stats=[['Published research articles',number(published)],[scoredLabel,number(scored)],['Indicative ratio for scored titles',visibleRatio??'—'],['Published in non-visible titles',number(missingPublished)]];
   stats.forEach(([label,value],i)=>{
     const x=0.5+i*3.15;
     slide.addText(label,{x,y:1.7,w:3,h:0.25,fontFace:theme.face,fontSize:11,color:theme.MUTED,margin:0});
     slide.addText(value,{x,y:2.05,w:3,h:0.55,fontFace:theme.headFace,fontSize:30,bold:true,color:i===2?theme.LINK:theme.NAVY,margin:0});
   });
-  slide.addChart(pptx.ChartType.bar,[{name:report.year+' volume',labels:['Published Research Articles · Dimensions','PMC-scored papers · recorded'],values:[published,scored]}],{
+  slide.addChart(pptx.ChartType.bar,[{name:report.year+' volume',labels:['Published Research Articles · Dimensions',scoredLabel],values:[published,scored]}],{
     x:0.5,y:2.95,w:theme.W-1,h:2.65,barDir:'bar',chartColors:[theme.BLUE,theme.NAVY],varyColors:true,showLegend:false,
     showValue:true,dataLabelPosition:'outEnd',dataLabelColor:theme.TEXT,dataLabelFormatCode:'#,##0',dataLabelFontFace:theme.face,dataLabelFontSize:13,
     catAxisLabelFontFace:theme.face,catAxisLabelFontSize:12,valAxisLabelFontFace:theme.face,valAxisLabelFontSize:10,valAxisMinVal:0,valAxisMaxVal:Math.ceil(Math.max(published,scored)/500)*500,
     showCatName:false,showCatAxisTitle:false,showValAxisTitle:true,valAxisTitle:'Papers',valAxisTitleFontFace:theme.face,
     chartArea:{fill:{color:'FFFFFF'}},valGridLine:{color:'D5DEE8',size:0.5},gapSize:65});
-  slide.addText(`${missing.length} of ${rows.length} journals are not visible in the public benchmark`,{x:0.5,y:5.45,w:theme.W-1,h:0.35,fontFace:theme.headFace,fontSize:16,bold:true,color:theme.NAVY,margin:0});
+  slide.addText(`${missing.length} of ${reported.length} journals are not visible in the public benchmark`,{x:0.5,y:5.45,w:theme.W-1,h:0.35,fontFace:theme.headFace,fontSize:16,bold:true,color:theme.NAVY,margin:0});
   const visibleSummary=visibleRatio?`${number(scored)} scored papers versus ${number(visiblePublished)} published articles across ${visible.length} scored titles (${visibleRatio}, indicative).`:`${number(scored)} scored papers across ${visible.length} titles. A positive publication count is needed to calculate an indicative ratio for those titles.`;
-  slide.addText(`${visibleSummary} ${missing.length} titles have no scored record in ${report.year}: ${number(missingPublished)} published articles. A full-corpus analysis covers all ${number(published)} published research articles.`,{x:0.5,y:5.85,w:theme.W-1,h:0.5,fontFace:theme.face,fontSize:11,color:theme.TEXT,margin:0});
+  const scopeNote=withoutCounts?`The volume comparison omits ${withoutCounts} scored ${withoutCounts===1?'title':'titles'} without Dimensions counts.`:`A full-corpus analysis covers all ${number(published)} published research articles.`;
+  slide.addText(`${visibleSummary} ${missing.length} titles have no scored record in ${report.year}: ${number(missingPublished)} published articles. ${scopeNote}`,{x:0.5,y:5.85,w:theme.W-1,h:0.5,fontFace:theme.face,fontSize:11,color:theme.TEXT,margin:0});
   slide.addText('Indicative comparison, not verified Research Article coverage: PMC article types are not matched to Dimensions. Missing journal-year scores are unknown, not confirmed zero. The volume gap is not a deduplicated list of unscored articles.',{x:0.5,y:6.4,w:theme.W-1,h:0.35,fontFace:theme.face,fontSize:8,color:theme.MUTED,margin:0});
   pptxFooter(slide,scope.label,theme);
+  pptxAddPublicationTables(pptx,scope.label,theme,report,topJournals??rows,Boolean(topJournals));
+}
+
+function pptxPublicationRows(report) {
+  return report.journals.map(row=>({...row,scored:row.journal?DATA.j[row.journal]?.y?.[report.year]?.n??null:null}));
+}
+
+function pptxAddPublicationTables(pptx,scopeLabel,theme,report,rows,teaser=false) {
+  const reported=rows.filter(row=>row.published!=null);
+  const withoutCounts=rows.length-reported.length;
+  const unmatched=reported.filter(row=>!row.journal).length;
+  const published=reported.reduce((n,row)=>n+row.published,0);
+  const scored=reported.reduce((n,row)=>n+(row.scored??0),0);
+  const ratio=published?scored/published:null;
+  const number=n=>n.toLocaleString('en-US');
   const heading=[
     {text:'Journal',options:{bold:true,color:theme.WHITE,fill:{color:theme.NAVY}}},
     {text:'Published Research Articles',options:{bold:true,color:theme.WHITE,fill:{color:theme.NAVY}}},
@@ -3660,19 +3677,39 @@ function pptxAddPublicationOpportunitySlides(pptx,scope,theme,report) {
     {text:'Indicative ratio',options:{bold:true,color:theme.WHITE,fill:{color:theme.NAVY}}}];
   for(let offset=0;offset<rows.length;offset+=13){
     const detail=pptx.addSlide({masterName:'SCISCORE_CONTENT'});
-    pptxSlideHeader(detail,pptx,'Publication volume by journal',`${report.year} · Research Articles published versus recorded PMC-scored papers`,null,theme);
+    pptxSlideHeader(detail,pptx,teaser?`${scopeLabel} · Top ${rows.length} journals by publication volume`:'Publication volume by journal',`${report.year} · Research Articles published versus recorded PMC-scored papers`,null,theme);
     const table=[heading,
-      ...rows.slice(offset,offset+13).map(row=>[row.label,number(row.published),row.scored==null?'Not available':number(row.scored),row.scored==null||!row.published?'—':(100*row.scored/row.published).toFixed(1)+'%']),
-      [{text:'Report total',options:{bold:true}},{text:number(published),options:{bold:true}},{text:number(scored)+' recorded',options:{bold:true}},{text:ratio==null?'—':(100*ratio).toFixed(1)+'%',options:{bold:true}}]];
+      ...rows.slice(offset,offset+13).map(row=>[row.label,row.published==null?'Not available':number(row.published),row.scored==null?'Not available':number(row.scored),row.scored==null||!row.published?'—':(100*row.scored/row.published).toFixed(1)+'%']),
+      [{text:teaser?'Top journals total':withoutCounts?'Total for Dimensions titles':'Report total',options:{bold:true}},{text:number(published),options:{bold:true}},{text:number(scored)+' recorded',options:{bold:true}},{text:ratio==null?'—':(100*ratio).toFixed(1)+'%',options:{bold:true}}]];
     detail.addTable(table,{x:0.5,y:1.65,w:theme.W-1,colW:[4.3,2.8,2.8,2.43],fontFace:theme.face,fontSize:11,color:theme.TEXT,rowH:0.29,border:{pt:0.5,color:'D5DEE8'},autoPage:false,margin:0.04});
-    const unmatchedNote=unmatched.length?` ${unmatched.length} journal(s) could not be matched to dashboard titles.`:'';
+    const unmatchedNote=unmatched?` ${unmatched} Dimensions titles could not be matched to dashboard journals.`:'';
     const excludedNote=report.excluded?.length?' Excluded: '+report.excluded.join(', ')+'.':'';
     detail.addText(report.source+'.'+unmatchedNote+' Missing journal-year scores remain unknown. Ratios are indicative because article types have not been matched.'+excludedNote,{x:0.5,y:6.2,w:theme.W-1,h:0.5,fontFace:theme.face,fontSize:9,color:theme.MUTED,margin:0});
-    pptxFooter(detail,scope.label,theme);
+    pptxFooter(detail,scopeLabel,theme);
   }
 }
 
-function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme) {
+function pptxAddPublisherTeaser(pptx,scope,theme,report,topJournals) {
+  pptxAddPublicationOpportunitySlides(pptx,scope,theme,report,topJournals);
+  pptxAddOverviewSlides(pptx,scope.label,scope.journals,theme,topJournals);
+
+  const largest=topJournals[0];
+  const year=PPTX_REPORT.year;
+  const results=DATA.j[largest.journal]?.y?.[year];
+  if(results?.n>=20 && results.r!=null) {
+    pptxAddJournalTimelineSlide(pptx,largest.journal,scope.label,theme);
+    pptxAddJournalDetailSlide(pptx,largest.journal,scope.label,year,results,theme);
+  } else if(largest.journal && results?.n>0) {
+    pptxAddSmallerTitles(pptx,[largest.journal],scope.label,theme);
+  } else {
+    const slide=pptx.addSlide({masterName:'SCISCORE_CONTENT'});
+    pptxSlideHeader(slide,pptx,largest.label,`${year} · Largest journal by Dimensions publication volume`,null,theme);
+    slide.addText('No matched scored record was available for this journal in the report year.',{x:0.5,y:1.75,w:theme.W-1,h:0.45,fontFace:theme.face,fontSize:14,color:theme.TEXT});
+    pptxFooter(slide,scope.label,theme);
+  }
+}
+
+function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topJournals=null) {
   const { BLUE, NAVY, WHITE, W, BODY_TOP, BODY_BOTTOM } = theme;
   const years = yearsForJournals(journals).filter(y=>!PPTX_REPORT||Number(y)<=Number(PPTX_REPORT.year));
   if (!years.length) return;
@@ -3735,10 +3772,10 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme) {
   pptxAddResourceBars(metrics, pptx, pptxResourceRows(yd), 6.75, metricsTop, theme, 0.82);
   pptxFooter(metrics, scopeLabel, theme);
 
-  const ranked = journals
-    .map(j => ({ j, yd: DATA.j[j]?.y?.[latestYear] }))
-    .filter(x => x.yd?.n)
-    .sort((a, b) => (b.yd.r ?? 0) - (a.yd.r ?? 0));
+  const ranked = topJournals
+    ? topJournals.map(row => ({j:row.label,yd:DATA.j[row.journal]?.y?.[latestYear]}))
+    : journals.map(j => ({j,yd:DATA.j[j]?.y?.[latestYear]})).filter(row => row.yd?.n);
+  ranked.sort((a,b) => (b.yd?.r ?? -1) - (a.yd?.r ?? -1));
   const pageSize = 14;
   const rowH = 0.28;
   const tableTop = BODY_TOP;
@@ -3747,7 +3784,10 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme) {
   for (let start = 0; start < ranked.length; start += perPage) {
     const chunk = ranked.slice(start, start + perPage);
     const tbl = pptx.addSlide({ masterName: 'SCISCORE_CONTENT' });
-    pptxSlideHeader(tbl, pptx, `${scopeLabel} — Journal Rankings`, `${latestYear} · ranked by RTI · ${start + 1}–${start + chunk.length} of ${ranked.length}`, null, theme);
+    const subtitle=topJournals
+      ? `${latestYear} · top ${ranked.length} by publication volume · ranked by RTI where available`
+      : `${latestYear} · ranked by RTI · ${start + 1}–${start + chunk.length} of ${ranked.length}`;
+    pptxSlideHeader(tbl, pptx, `${scopeLabel} — Journal Rankings`, subtitle, null, theme);
     const rows = [
       [
         { text:'Journal', options:{ bold:true, fill:{color:NAVY}, color:WHITE, fontSize:9 } },
@@ -3758,10 +3798,10 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme) {
         { text:'Cell lines', options:{ bold:true, fill:{color:NAVY}, color:WHITE, fontSize:9, align:'right' } },
       ],
       ...chunk.map(({ j, yd: jyd }, i) => [
-        { text: pptxTrunc(String(start + i + 1) + '. ' + j, 58), options:{ fontSize:8 } },
-        { text:jyd.r != null ? jyd.r.toFixed(1) : '—', options:{ fontSize:8, align:'right' } },
-        { text:String(jyd.n), options:{ fontSize:8, align:'right' } },
-        { text:pct(jyd.sex), options:{ fontSize:8, align:'right' } },
+        { text: pptxTrunc((!topJournals || jyd?.r!=null ? String(start + i + 1) + '. ' : '') + j, 58), options:{ fontSize:8 } },
+        { text:jyd?.r != null ? jyd.r.toFixed(1) : '—', options:{ fontSize:8, align:'right' } },
+        { text:String(jyd?.n ?? '—'), options:{ fontSize:8, align:'right' } },
+        { text:pct(jyd?.sex), options:{ fontSize:8, align:'right' } },
         { text:pptxShare(jyd,'ab'), options:{ fontSize:8, align:'right' } },
         { text:pptxShare(jyd,'cl'), options:{ fontSize:8, align:'right' } },
       ]),
