@@ -3693,19 +3693,20 @@ function pptxAddPublisherTeaser(pptx,scope,theme,report,topJournals) {
   pptxAddPublicationOpportunitySlides(pptx,scope,theme,report,topJournals);
   pptxAddOverviewSlides(pptx,scope.label,scope.journals,theme,true);
 
-  const largest=topJournals[0];
   const year=PPTX_REPORT.year;
-  const results=DATA.j[largest.journal]?.y?.[year];
-  if(results?.n>=20 && results.r!=null) {
-    pptxAddJournalTimelineSlide(pptx,largest.journal,scope.label,theme);
-    pptxAddJournalDetailSlide(pptx,largest.journal,scope.label,year,results,theme);
-  } else if(largest.journal && results?.n>0) {
-    pptxAddSmallerTitles(pptx,[largest.journal],scope.label,theme);
+  const scored=[...new Set(scope.journals)]
+    .map(journal=>({journal,results:DATA.j[journal]?.y?.[year]}))
+    .filter(row=>row.results?.n>0 && Number.isFinite(row.results.r))
+    .sort((a,b)=>b.results.r-a.results.r || b.results.n-a.results.n || a.journal.localeCompare(b.journal));
+  // Full journal sections still require 20 papers; otherwise use the existing
+  // small-sample summary for the best scored title, never an empty placeholder.
+  const best=scored.find(row=>row.results.n>=20) || scored[0];
+  if(!best)return;
+  if(best.results.n>=20) {
+    pptxAddJournalTimelineSlide(pptx,best.journal,scope.label,theme);
+    pptxAddJournalDetailSlide(pptx,best.journal,scope.label,year,best.results,theme);
   } else {
-    const slide=pptx.addSlide({masterName:'SCISCORE_CONTENT'});
-    pptxSlideHeader(slide,pptx,largest.label,`${year} · Largest journal by Dimensions publication volume`,null,theme);
-    slide.addText('No matched scored record was available for this journal in the report year.',{x:0.5,y:1.75,w:theme.W-1,h:0.45,fontFace:theme.face,fontSize:14,color:theme.TEXT});
-    pptxFooter(slide,scope.label,theme);
+    pptxAddSmallerTitles(pptx,[best.journal],scope.label,theme);
   }
 }
 
