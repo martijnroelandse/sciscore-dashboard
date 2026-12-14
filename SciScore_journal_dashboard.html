@@ -3689,28 +3689,38 @@ function pptxAddPublicationTables(pptx,scopeLabel,theme,report,rows,teaser=false
   }
 }
 
+// Editorial examples are separate from performance rankings.
+const PPTX_PUBLISHER_EXAMPLES = {Karger:'Dermatology'};
+function pptxTeaserExample(journals,year,label) {
+  const scored=[...new Set(journals)].map(journal=>{
+    const history=Object.entries(DATA.j[journal]?.y||{})
+      .filter(([y,row])=>Number(y)<=Number(year)&&row.n>0&&Number.isFinite(row.r));
+    return {journal,results:DATA.j[journal]?.y?.[year],years:history.length,
+      historyN:history.reduce((sum,[,row])=>sum+row.n,0)};
+  }).filter(row=>row.results?.n>0&&Number.isFinite(row.results.r))
+    .sort((a,b)=>b.years-a.years || b.historyN-a.historyN || b.results.r-a.results.r || a.journal.localeCompare(b.journal));
+  const eligible=scored.filter(row=>row.results.n>=20&&row.years>=2);
+  const publisher=DATA.j[journals[0]]?.pub;
+  const preferred=PPTX_PUBLISHER_EXAMPLES[label] || PPTX_PUBLISHER_EXAMPLES[publisher];
+  return eligible.find(row=>row.journal===preferred) || eligible[0] || scored[0];
+}
+
 function pptxAddPublisherTeaser(pptx,scope,theme,report,topJournals) {
   pptxAddPublicationOpportunitySlides(pptx,scope,theme,report,topJournals);
   pptxAddOverviewSlides(pptx,scope.label,scope.journals,theme,true);
 
   const year=PPTX_REPORT.year;
-  const scored=[...new Set(scope.journals)]
-    .map(journal=>({journal,results:DATA.j[journal]?.y?.[year]}))
-    .filter(row=>row.results?.n>0 && Number.isFinite(row.results.r))
-    .sort((a,b)=>b.results.r-a.results.r || b.results.n-a.results.n || a.journal.localeCompare(b.journal));
-  // Full journal sections still require 20 papers; otherwise use the existing
-  // small-sample summary for the best scored title, never an empty placeholder.
-  const best=scored.find(row=>row.results.n>=20) || scored[0];
+  const best=pptxTeaserExample(scope.journals,year,scope.label);
   if(!best)return;
   if(best.results.n>=20) {
-    pptxAddJournalTimelineSlide(pptx,best.journal,scope.label,theme);
+    if(best.years>=2)pptxAddJournalTimelineSlide(pptx,best.journal,scope.label,theme);
     pptxAddJournalDetailSlide(pptx,best.journal,scope.label,year,best.results,theme);
   } else {
     pptxAddSmallerTitles(pptx,[best.journal],scope.label,theme);
   }
 }
 
-function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topScoredOnly=false) {
+function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topRtiOnly=false) {
   const { BLUE, NAVY, WHITE, W, BODY_TOP, BODY_BOTTOM } = theme;
   const years = yearsForJournals(journals).filter(y=>!PPTX_REPORT||Number(y)<=Number(PPTX_REPORT.year));
   if (!years.length) return;
@@ -3773,16 +3783,13 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topScoredOnly=
   pptxAddResourceBars(metrics, pptx, pptxResourceRows(yd), 6.75, metricsTop, theme, 0.82);
   pptxFooter(metrics, scopeLabel, theme);
 
-  // Rank scored journals from the whole portfolio, independently of the
+  // Select the highest RTI values from the whole portfolio, independently of the
   // Dimensions top ten used on the publication-volume slide.
   const ranked = [...new Set(journals)]
     .map(j => ({j,yd:DATA.j[j]?.y?.[latestYear]}))
     .filter(row => row.yd?.n > 0 && Number.isFinite(row.yd.r));
-  if (topScoredOnly) {
-    ranked.sort((a,b) => b.yd.n-a.yd.n || a.j.localeCompare(b.j));
-    ranked.splice(10);
-  }
   ranked.sort((a,b) => b.yd.r-a.yd.r || b.yd.n-a.yd.n || a.j.localeCompare(b.j));
+  if (topRtiOnly) ranked.splice(10);
   const pageSize = 14;
   const rowH = 0.28;
   const tableTop = BODY_TOP;
@@ -3791,8 +3798,8 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topScoredOnly=
   for (let start = 0; start < ranked.length; start += perPage) {
     const chunk = ranked.slice(start, start + perPage);
     const tbl = pptx.addSlide({ masterName: 'SCISCORE_CONTENT' });
-    const subtitle=topScoredOnly
-      ? `${latestYear} · top ${ranked.length} by scored-paper count · ranked by RTI`
+    const subtitle=topRtiOnly
+      ? `${latestYear} · top ${ranked.length} by RTI · scored-paper counts shown`
       : `${latestYear} · ranked by RTI · ${start + 1}–${start + chunk.length} of ${ranked.length}`;
     pptxSlideHeader(tbl, pptx, `${scopeLabel} — Journal Rankings`, subtitle, null, theme);
     const rows = [
