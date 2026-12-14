@@ -3691,7 +3691,7 @@ function pptxAddPublicationTables(pptx,scopeLabel,theme,report,rows,teaser=false
 
 function pptxAddPublisherTeaser(pptx,scope,theme,report,topJournals) {
   pptxAddPublicationOpportunitySlides(pptx,scope,theme,report,topJournals);
-  pptxAddOverviewSlides(pptx,scope.label,scope.journals,theme,topJournals);
+  pptxAddOverviewSlides(pptx,scope.label,scope.journals,theme,true);
 
   const largest=topJournals[0];
   const year=PPTX_REPORT.year;
@@ -3709,7 +3709,7 @@ function pptxAddPublisherTeaser(pptx,scope,theme,report,topJournals) {
   }
 }
 
-function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topJournals=null) {
+function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topScoredOnly=false) {
   const { BLUE, NAVY, WHITE, W, BODY_TOP, BODY_BOTTOM } = theme;
   const years = yearsForJournals(journals).filter(y=>!PPTX_REPORT||Number(y)<=Number(PPTX_REPORT.year));
   if (!years.length) return;
@@ -3772,10 +3772,16 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topJournals=nu
   pptxAddResourceBars(metrics, pptx, pptxResourceRows(yd), 6.75, metricsTop, theme, 0.82);
   pptxFooter(metrics, scopeLabel, theme);
 
-  const ranked = topJournals
-    ? topJournals.map(row => ({j:row.label,yd:DATA.j[row.journal]?.y?.[latestYear]}))
-    : journals.map(j => ({j,yd:DATA.j[j]?.y?.[latestYear]})).filter(row => row.yd?.n);
-  ranked.sort((a,b) => (b.yd?.r ?? -1) - (a.yd?.r ?? -1));
+  // Rank scored journals from the whole portfolio, independently of the
+  // Dimensions top ten used on the publication-volume slide.
+  const ranked = [...new Set(journals)]
+    .map(j => ({j,yd:DATA.j[j]?.y?.[latestYear]}))
+    .filter(row => row.yd?.n > 0 && Number.isFinite(row.yd.r));
+  if (topScoredOnly) {
+    ranked.sort((a,b) => b.yd.n-a.yd.n || a.j.localeCompare(b.j));
+    ranked.splice(10);
+  }
+  ranked.sort((a,b) => b.yd.r-a.yd.r || b.yd.n-a.yd.n || a.j.localeCompare(b.j));
   const pageSize = 14;
   const rowH = 0.28;
   const tableTop = BODY_TOP;
@@ -3784,8 +3790,8 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topJournals=nu
   for (let start = 0; start < ranked.length; start += perPage) {
     const chunk = ranked.slice(start, start + perPage);
     const tbl = pptx.addSlide({ masterName: 'SCISCORE_CONTENT' });
-    const subtitle=topJournals
-      ? `${latestYear} · top ${ranked.length} by publication volume · ranked by RTI where available`
+    const subtitle=topScoredOnly
+      ? `${latestYear} · top ${ranked.length} by scored-paper count · ranked by RTI`
       : `${latestYear} · ranked by RTI · ${start + 1}–${start + chunk.length} of ${ranked.length}`;
     pptxSlideHeader(tbl, pptx, `${scopeLabel} — Journal Rankings`, subtitle, null, theme);
     const rows = [
@@ -3798,7 +3804,7 @@ function pptxAddOverviewSlides(pptx, scopeLabel, journals, theme, topJournals=nu
         { text:'Cell lines', options:{ bold:true, fill:{color:NAVY}, color:WHITE, fontSize:9, align:'right' } },
       ],
       ...chunk.map(({ j, yd: jyd }, i) => [
-        { text: pptxTrunc((!topJournals || jyd?.r!=null ? String(start + i + 1) + '. ' : '') + j, 58), options:{ fontSize:8 } },
+        { text: pptxTrunc(String(start + i + 1) + '. ' + j, 58), options:{ fontSize:8 } },
         { text:jyd?.r != null ? jyd.r.toFixed(1) : '—', options:{ fontSize:8, align:'right' } },
         { text:String(jyd?.n ?? '—'), options:{ fontSize:8, align:'right' } },
         { text:pct(jyd?.sex), options:{ fontSize:8, align:'right' } },
